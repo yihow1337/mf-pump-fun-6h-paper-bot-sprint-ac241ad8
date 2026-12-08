@@ -113,9 +113,16 @@ const BPS = 10_000n;
 /** Buy size for a guardrail round trip: just over the 0.01 SOL the rule counts. */
 const PROBE_LAMPORTS = 10_100_000n;
 /** Coins to bank a round trip on (the rule asks for 20; the margin covers failed txs). */
-const PROBE_TARGET = 26;
-/** Smallest real SOL reserve a probe will touch: the 1% order cap must clear PROBE_LAMPORTS easily. */
-const PROBE_MIN_RQ = 3 * LAMPORTS_PER_SOL;
+const PROBE_TARGET = 22;
+/**
+ * Smallest real SOL reserve a probe will touch. A probe is a round trip over ~5 slots, so what it
+ * costs beyond its fees is how far the curve can move in those slots: deep curves move least. If a
+ * slow window has not offered enough of them by PROBE_RELAX_SECS, the bar drops to the floor the
+ * 1% order cap needs, because missing the guardrail costs far more than a wide probe.
+ */
+const PROBE_MIN_RQ = 15 * LAMPORTS_PER_SOL;
+const PROBE_FLOOR_RQ = 3 * LAMPORTS_PER_SOL;
+const PROBE_RELAX_SECS = 3_600;
 /** Probes in flight at once. */
 const PROBE_MAX_OPEN = 2;
 /** A probe buy is allowed this much slippage: it has to land, it is not an edge trade. */
@@ -123,25 +130,29 @@ const PROBE_SLIPPAGE_BPS = 2_000;
 
 // ---- the lottery sleeve ---------------------------------------------------------------------------
 /** SOL per lottery position (lamports). */
-const ALPHA_STAKE = 250_000_000n;
+const ALPHA_STAKE = 300_000_000n;
 /** Positions open at once, and over the whole run: these two fix the sleeve's risk budget. */
 const ALPHA_MAX_OPEN = 2;
-const ALPHA_MAX_ENTRIES = 10;
+const ALPHA_MAX_ENTRIES = 12;
 /** Real SOL reserve band for an entry: deep enough to size into, not a finished curve. */
-const ALPHA_MIN_RQ = 12 * LAMPORTS_PER_SOL;
+const ALPHA_MIN_RQ = 6 * LAMPORTS_PER_SOL;
 const ALPHA_MAX_RQ = 80 * LAMPORTS_PER_SOL;
 /** The pullback: price at least this far under the window high, with net SOL leaving the curve. */
-const ALPHA_WINDOW = 12;
-const ALPHA_MIN_DIP = 0.012;
+const ALPHA_WINDOW = 10;
+const ALPHA_MIN_DIP = 0.008;
 const ALPHA_MIN_TRADES = 3;
 /** Slots since the CreateEvent before a curve may be entered. */
 const ALPHA_MIN_AGE = 30;
 /** Slots after an exit before the same curve may be entered again. */
-const ALPHA_COOLDOWN = 400;
-/** Exits: hard stop, trailing stop once the position has run, and a time limit. */
+const ALPHA_COOLDOWN = 200;
+/**
+ * Exits: a hard stop, a trailing stop armed once the position has run, and a time limit. The stop
+ * is tight and the trail is wide on purpose: with drift near zero the only way a sleeve of these
+ * pays for itself is many small losses and the occasional runner left alone.
+ */
 const ALPHA_STOP = 0.08;
-const ALPHA_TRAIL_ARM = 0.12;
-const ALPHA_TRAIL = 0.22;
+const ALPHA_TRAIL_ARM = 0.10;
+const ALPHA_TRAIL = 0.20;
 const ALPHA_MAX_HOLD = 400;
 
 export function newBook(hello: Hello): Book {
@@ -312,7 +323,9 @@ export function decide(b: Book): OrderOut[] {
       if (b.positions.has(mint) || hasPending(b, mint, null) || b.alphas.has(mint)) continue;
       const c = b.curves.get(mint);
       if (c === undefined || c.complete) continue;
-      if (Number(c.rq) < PROBE_MIN_RQ) continue;
+      const elapsed = b.firstTime !== null && b.lastTime !== null ? b.lastTime - b.firstTime : 0;
+      const needRq = b.banked.size + b.probing.size < 20 && elapsed > PROBE_RELAX_SECS ? PROBE_FLOOR_RQ : PROBE_MIN_RQ;
+      if (Number(c.rq) < needRq) continue;
       if (free - b.txFee * 2n < PROBE_LAMPORTS) break;
       orders.push({ side: 'buy', mint, amount: PROBE_LAMPORTS, slippageBps: PROBE_SLIPPAGE_BPS, tag: 'probe' });
       b.probing.add(mint);
