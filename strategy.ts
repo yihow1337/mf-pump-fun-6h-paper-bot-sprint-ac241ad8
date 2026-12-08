@@ -125,8 +125,14 @@ const PROBE_FLOOR_RQ = 3 * LAMPORTS_PER_SOL;
 const PROBE_RELAX_SECS = 3_600;
 /** Probes in flight at once. */
 const PROBE_MAX_OPEN = 2;
-/** A probe buy is allowed this much slippage: it has to land, it is not an edge trade. */
+/**
+ * A probe buy goes out at zero slippage while there is time to be picky: it then fills only at a
+ * price no worse than the one it was decided at, and a rejection costs nothing here, so the pickier
+ * pass is free. Once the window is far enough along that the coin count matters more than the
+ * entry, probes pay whatever slippage it takes to land.
+ */
 const PROBE_SLIPPAGE_BPS = 2_000;
+const PROBE_PATIENT_BPS = 0;
 
 // ---- the lottery sleeve ---------------------------------------------------------------------------
 /** SOL per lottery position (lamports). */
@@ -345,7 +351,14 @@ export function decide(b: Book): OrderOut[] {
       const needRq = b.banked.size + b.probing.size < 20 && elapsed > PROBE_RELAX_SECS ? PROBE_FLOOR_RQ : PROBE_MIN_RQ;
       if (Number(c.rq) < needRq) continue;
       if (free - b.txFee * 2n < PROBE_LAMPORTS) break;
-      orders.push({ side: 'buy', mint, amount: PROBE_LAMPORTS, slippageBps: PROBE_SLIPPAGE_BPS, tag: 'probe' });
+      const patient = elapsed <= PROBE_RELAX_SECS && b.banked.size + b.probing.size < PROBE_TARGET;
+      orders.push({
+        side: 'buy',
+        mint,
+        amount: PROBE_LAMPORTS,
+        slippageBps: patient ? PROBE_PATIENT_BPS : PROBE_SLIPPAGE_BPS,
+        tag: 'probe',
+      });
       b.probing.add(mint);
       b.probed.add(mint);
       free -= PROBE_LAMPORTS + b.txFee;
