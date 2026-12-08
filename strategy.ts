@@ -154,6 +154,16 @@ const ALPHA_STOP = 0.08;
 const ALPHA_TRAIL_ARM = 0.10;
 const ALPHA_TRAIL = 0.20;
 const ALPHA_MAX_HOLD = 400;
+/**
+ * Two brakes on the sleeve, both read off realized cash rather than a forecast.
+ *   * ALPHA_LOSS_BUDGET: once the run is this far under its starting cash, the sleeve stops opening
+ *     positions, so a window where every ticket stops out cannot run the loss up ticket by ticket.
+ *   * ALPHA_LOCK: a prize here needs a net PnL above zero, so once the run is comfortably positive
+ *     the sleeve stops too. Holding a win is worth more than the expected value of another ticket
+ *     in a market whose drift is zero.
+ */
+const ALPHA_LOSS_BUDGET = 120_000_000n;
+const ALPHA_LOCK = 120_000_000n;
 
 export function newBook(hello: Hello): Book {
   return {
@@ -287,7 +297,15 @@ export function decide(b: Book): OrderOut[] {
   // 3. The lottery sleeve: one entry at a time, only on a pullback in a liquid curve.
   let free = freeCash(b);
   let slots = b.hello.caps.max_open_positions - committed(b);
-  if (b.alphas.size < ALPHA_MAX_OPEN && b.alphaEntries < ALPHA_MAX_ENTRIES && slots > 0) {
+  // Equity now: cash plus what closing every position would pay. The two brakes read it.
+  let equity = Number(b.cash);
+  for (const [mint, pos] of b.positions) {
+    const c = b.curves.get(mint);
+    if (c !== undefined && !c.complete) equity += Math.max(0, closeValue(b, c, pos.tokens));
+  }
+  const pnl = equity - Number(b.capital);
+  const braked = pnl <= -Number(ALPHA_LOSS_BUDGET) || pnl >= Number(ALPHA_LOCK);
+  if (!braked && b.alphas.size < ALPHA_MAX_OPEN && b.alphaEntries < ALPHA_MAX_ENTRIES && slots > 0) {
     for (const mint of b.tradedThisSlot) {
       if (orders.length >= cap || b.alphas.size >= ALPHA_MAX_OPEN || slots <= 0) break;
       const c = b.curves.get(mint);
