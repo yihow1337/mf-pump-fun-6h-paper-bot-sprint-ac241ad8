@@ -138,8 +138,8 @@ const PROBE_PATIENT_BPS = 0;
 /** SOL per lottery position (lamports). */
 const ALPHA_STAKE = 300_000_000n;
 /** Positions open at once, and over the whole run: these two fix the sleeve's risk budget. */
-const ALPHA_MAX_OPEN = 2;
-const ALPHA_MAX_ENTRIES = 12;
+const ALPHA_MAX_OPEN = 1;
+const ALPHA_MAX_ENTRIES = 3;
 /** Real SOL reserve band for an entry: deep enough to size into, not a finished curve. */
 const ALPHA_MIN_RQ = 6 * LAMPORTS_PER_SOL;
 const ALPHA_MAX_RQ = 80 * LAMPORTS_PER_SOL;
@@ -168,7 +168,7 @@ const ALPHA_MAX_HOLD = 400;
  *     the sleeve stops too. Holding a win is worth more than the expected value of another ticket
  *     in a market whose drift is zero.
  */
-const ALPHA_LOSS_BUDGET = 120_000_000n;
+const ALPHA_LOSS_BUDGET = 60_000_000n;
 const ALPHA_LOCK = 120_000_000n;
 
 export function newBook(hello: Hello): Book {
